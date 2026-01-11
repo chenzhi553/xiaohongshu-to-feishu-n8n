@@ -1,0 +1,98 @@
+{
+  "name": "Xiaohongshu to Feishu Bitable",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "id": "16424ba7-ff3d-4163-bef2-82cebdcb5d98",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "url": "https://www.xiaohongshu.com/user/profile/YOUR_USER_ID",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [416, 0],
+      "id": "dc02dfb3-4235-4aec-a786-c8b975fa949d",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {
+        "jsCode": "// 1. 获取 HTML 源码\nconst rawHtml = items[0].json.data;\n\n// 2. 正则匹配数据块\nconst regex = /window\\.__INITIAL_STATE__\\s*=\\s*({[\\s\\S]*?})<\\/script>/;\nconst match = rawHtml.match(regex);\n\nif (!match) {\n  return [{ json: { error: \"未能找到笔记数据块，可能由于 IP 被限或触发滑块\" } }];\n}\n\nlet jsonString = match[1];\n\ntry {\n  // 3. 核心修复：处理非标准 JSON 格式 (undefined 替换为 null)\n  jsonString = jsonString.replace(/:\\s?undefined/g, ':null');\n\n  // 4. 解析修正后的字符串\n  const state = JSON.parse(jsonString);\n  \n  // 5. 【修正后的路径】：直接从 state.user.notes 提取\n  let notesList = [];\n  if (state.user && state.user.notes && state.user.notes[0]) {\n    notesList = state.user.notes[0];\n  } else if (state.notes && state.notes[0]) {\n    notesList = state.notes[0];\n  }\n\n  if (notesList.length === 0) {\n    return [{ json: { message: \"未找到笔记列表，请检查该用户是否有公开笔记\", debug_keys: state.user ? Object.keys(state.user) : \"no user key\" } }];\n  }\n\n  // 6. 提取并返回所有笔记数据\n  return notesList.map(item => {\n    return {\n      json: {\n        title: item.noteCard?.displayTitle || \"无标题\",\n        likedCount: item.noteCard?.interactInfo?.likedCount || \"0\",\n        noteId: item.noteCard?.noteId || item.id,\n        type: item.noteCard?.type || \"unknown\",\n        cover: item.noteCard?.cover?.urlDefault || \"\"\n      }\n    };\n  });\n\n} catch (e) {\n  return [{ \n    json: { \n      error: \"解析失败\", \n      reason: e.message,\n      debug_clip: jsonString.substring(0, 300) \n    } \n  }];\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [624, 0],
+      "id": "741f82a1-2624-4177-bf01-a28e0c45a748",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            { "name": "app_id", "value": "YOUR_APP_ID" },
+            { "name": "app_secret", "value": "YOUR_APP_SECRET" }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [208, 0],
+      "id": "deca2a80-46dd-47cf-81b0-59da0e149d32",
+      "name": "HTTP Request1"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://open.feishu.cn/open-apis/bitable/v1/apps/YOUR_BITABLE_APP_TOKEN/tables/YOUR_BITABLE_TABLE_ID/records",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('HTTP Request1').first().json.tenant_access_token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"fields\": {\n    \"标题\": \"{{ $json.title }}\",\n    \"点赞数\": \"{{ $json.likedCount }}\",\n    \"笔记ID\": \"{{ $json.noteId }}\",\n    \"封面图\": \"{{ $json.cover }}\"\n  }\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [832, 0],
+      "id": "0b653073-cc44-423b-b90f-7bea4ae074a4",
+      "name": "HTTP Request2"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [[{ "node": "HTTP Request1", "type": "main", "index": 0 }]]
+    },
+    "HTTP Request": {
+      "main": [[{ "node": "Code in JavaScript", "type": "main", "index": 0 }]]
+    },
+    "Code in JavaScript": {
+      "main": [[{ "node": "HTTP Request2", "type": "main", "index": 0 }]]
+    },
+    "HTTP Request1": {
+      "main": [[{ "node": "HTTP Request", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "versionId": "a5946b82-f4ed-4d4a-b167-2bfa1e4baadd",
+  "meta": { "instanceId": "github_export_v1" },
+  "id": "xiaohongshu-feishu-workflow",
+  "tags": []
+}
